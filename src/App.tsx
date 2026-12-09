@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import type {
   Camera,
@@ -24,6 +25,10 @@ import {
   zoomAt,
 } from './geo';
 import { metrics } from './metrics';
+import ImportDock from './scan/ImportDock';
+import ScanOriginalViewer from './scan/ScanOriginalViewer';
+import { scanImport } from './scan/importQueue';
+import { installImportApi } from './scan/drillApi';
 
 const BOTH: LayerVis = { base: true, pipes: true };
 const DETAIL_DEFAULT_SCALE = 1.2;
@@ -76,6 +81,10 @@ export default function App() {
   const [, forceStore] = useState(0);
 
   useEffect(() => {
+    installImportApi();
+  }, []);
+
+  useEffect(() => {
     fetch('/tiles/manifest.json')
       .then((r) => {
         if (!r.ok) throw new Error(`manifest ${r.status}`);
@@ -115,6 +124,12 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [phaseLabel, setPhaseLabel] = useState('manual');
   const [liveP95, setLiveP95] = useState({ overview: 0, detail: 0 });
+
+  // 扫描导入队列（feature-5）：坞面板开关 + 全局拖放高亮；队列状态由单例管理器驱动
+  const [importOpen, setImportOpen] = useState(false);
+  const [globalDragOver, setGlobalDragOver] = useState(false);
+  useSyncExternalStore(scanImport.subscribe, scanImport.getVersion);
+  const adoptedItem = scanImport.adoptedUid ? scanImport.getItem(scanImport.adoptedUid) ?? null : null;
 
   const detailViewRef = useRef<TileViewHandle>(null);
   const detailWrapRef = useRef<HTMLDivElement>(null);
@@ -369,7 +384,35 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
   const handleFit = () => setOverviewCam(fitToView(manifest, overviewSize.w, overviewSize.h));
 
   return (
-    <div className="app">
+    <div
+      className="app"
+      onDragEnter={(e) => {
+        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault();
+          setGlobalDragOver(true);
+        }
+      }}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      }}
+      onDragLeave={(e) => {
+        // 只在离开窗口/根节点时取消高亮，避免在子元素间移动闪烁
+        if (e.relatedTarget === null) setGlobalDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setGlobalDragOver(false);
+        const files = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
+          /\.tiff?$/i.test(f.name) || f.type === 'image/tiff');
+        if (files.length) {
+          scanImport.ingest(files, 'drop');
+          setImportOpen(true);
+        }
+      }}
+    >
       <Toolbar
         manifest={manifest}
         overviewDrawingId={overviewDrawingId}
@@ -377,6 +420,8 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
         overviewLayers={overviewLayers}
         onOverviewLayers={setOverviewLayers}
         fit={handleFit}
+        onOpenImport={() => setImportOpen(true)}
+        importCount={scanImport.getItems().length}
       />
       <div className="body">
         <div className="overview-col">
@@ -502,6 +547,17 @@ function Atlas({ manifest, store }: { manifest: Manifest; store: TileStore }) {
         <span>瓦片缓存：{store.cache.size} 张（已加载 {store.stats.loaded}，累计 {formatBytes(store.stats.bytes)}）</span>
         <span>确认记录：{records.length} 条</span>
       </div>
+
+      {globalDragOver && (
+        <div className="global-drop-overlay" data-testid="global-drop-overlay">
+          <div className="global-drop-card">松开以导入扫描 TIFF（仅在本机读取，不会上传）</div>
+        </div>
+      )}
+
+      {importOpen && <ImportDock onClose={() => setImportOpen(false)} />}
+      {adoptedItem && (
+        <ScanOriginalViewer item={adoptedItem} onClose={() => scanImport.closeViewer()} />
+      )}
     </div>
   );
 }
@@ -514,11 +570,21 @@ function Toolbar(props: {
   overviewLayers: LayerVis;
   onOverviewLayers: (l: LayerVis) => void;
   fit: () => void;
+  onOpenImport: () => void;
+  importCount: number;
 }) {
-  const { manifest, overviewDrawingId, onSwitch, overviewLayers, onOverviewLayers, fit } = props;
+  const { manifest, overviewDrawingId, onSwitch, overviewLayers, onOverviewLayers, fit, onOpenImport, importCount } = props;
   return (
     <div className="toolbar">
       <h1>泵站管网双窗图册</h1>
+      <button
+        className="import-entry-btn"
+        data-testid="open-import-dock"
+        onClick={onOpenImport}
+        title="打开仅本机读取的扫描件导入队列（拖入 TIFF、看页角阀号、采用原件）"
+      >
+        扫描导入队列{importCount > 0 ? ` · ${importCount}` : ''}
+      </button>
       <div className="group">
         {manifest.drawings.map((d) => (
           <button

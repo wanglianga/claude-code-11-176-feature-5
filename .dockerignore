@@ -6,5 +6,7 @@ test-results
 *.log
 # 瓦片在镜像构建内由 generate_drawings.py 重新生成，无需进入构建上下文
 public/tiles
+# 1.6GB 扫描样本同样在镜像构建内由 generate_sample_tiffs.py 生成，不进入构建上下文
+samples
 *.tsbuildinfo
 vite.config.ts.timestamp-*

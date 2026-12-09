@@ -17,6 +17,8 @@ class Metrics {
   private frames: Record<'overview' | 'detail', number[]> = { overview: [], detail: [] };
   private burstFrames: Record<'overview' | 'detail', number[]> = { overview: [], detail: [] };
   private inBurst = false;
+  // 最近一次实际绘制回调时间戳（供导入演练测量 wheel→画面反馈时延）
+  private lastFrameAt: Record<'overview' | 'detail', number> = { overview: 0, detail: 0 };
   // 最近一次连续交互窗口的 p95（与演练同口径），供 HUD 显示，避免空闲间隙污染
   private lastBurstP95 = { overview: 0, detail: 0 };
   private phases: PhaseMark[] = [];
@@ -59,8 +61,14 @@ class Metrics {
 
   markFrame(panel: 'overview' | 'detail', ts: number): void {
     this.frames[panel].push(ts);
+    this.lastFrameAt[panel] = ts;
     // 连续交互窗口只统计总览帧，避免局部窗偶发重绘造成跨窗大间隔
     if (this.inBurst && panel === 'overview') this.burstFrames.overview.push(ts);
+  }
+
+  /** 最近一次该面板实际绘制回调的时间戳（performance.now 时钟） */
+  getLastFrameAt(panel: 'overview' | 'detail'): number {
+    return this.lastFrameAt[panel];
   }
 
   markPhase(name: string): void {
@@ -140,6 +148,7 @@ class Metrics {
     this.frames = { overview: [], detail: [] };
     this.burstFrames = { overview: [], detail: [] };
     this.lastBurstP95 = { overview: 0, detail: 0 };
+    this.lastFrameAt = { overview: 0, detail: 0 };
     this.phases = [];
   }
 }

@@ -92,3 +92,6 @@ temp/
 *recording*.webm
 *recording*.mp4
 *trace*.jsonl
+
+# feature-5 本地 TIFF 样本（每份有效原件 ≥150 MiB，由 scripts/generate_sample_tiffs.py 重新生成）
+/samples/

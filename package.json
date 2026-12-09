@@ -3,13 +3,15 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "泵站班组双窗图册：总览连续缩放平移 + 可固定/换层局部窗",
+  "description": "泵站班组图册：双窗多尺度瓦片缩放 + 仅本机读取的分块 TIFF 扫描导入队列（方向校正/完整性闸门/批次隔离/采用原件）",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 8080",
     "generate": "python3 scripts/generate_drawings.py",
-    "drill": "node tests/run-drill.mjs"
+    "generate:samples": "test -x .venv/bin/python && .venv/bin/python scripts/generate_sample_tiffs.py || python3 scripts/generate_sample_tiffs.py",
+    "drill": "node tests/run-drill.mjs",
+    "drill:import": "node tests/import-drill.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
